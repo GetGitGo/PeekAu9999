@@ -2,7 +2,7 @@
 
 /**
  * 复制为 wifi_credentials.h 后填写已知的 WiFi。
- * 设备会扫描周围热点，仅当 SSID 与下表匹配时才尝试连接（取信号最强的一条）。
+ * 掉电会记住上次连上的 SSID/密码；上电先直连上次（5s），失败再扫描本表（取信号最强）。
  */
 struct WifiCredential {
   const char *ssid;

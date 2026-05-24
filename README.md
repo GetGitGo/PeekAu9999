@@ -6,7 +6,8 @@ M5Stick S3 显示上海黄金行情（聚合 [Juhe](https://juhe.cn/docs/api/id/
 
 | 文件 | 说明 |
 |------|------|
-| `src/wifi_credentials.h` | WiFi 列表（由 `wifi_credentials.example.h` 复制） |
+| `src/wifi_credentials.h` | WiFi 备选列表（扫描回退用） |
+| NVS `peekau_wifi` | 上次成功连接的 SSID/密码（上电先直连 5s） |
 | `src/juhe_config.h` | API Key（由 `juhe_config.example.h` 复制） |
 
 ## 构建
