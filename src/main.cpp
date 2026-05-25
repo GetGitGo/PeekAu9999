@@ -15,7 +15,7 @@
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 
-static const uint32_t WIFI_TIMEOUT_MS = 30000;
+static const uint32_t WIFI_TIMEOUT_MS = 5000;
 static const uint32_t POLL_PERIOD_MS = 3UL * 60UL * 1000UL;
 
 typedef struct {

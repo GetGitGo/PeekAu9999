@@ -17,6 +17,12 @@ static void wifi_prepare_sta(void) {
   delay(100);
 }
 
+static bool wifi_ssid_equal(const char *a, const char *b) {
+  if (!a || !b)
+    return false;
+  return strcmp(a, b) == 0;
+}
+
 static bool wifi_wait_connected(uint32_t timeout_ms) {
   const uint32_t start = millis();
   while (WiFi.status() != WL_CONNECTED) {
@@ -71,6 +77,7 @@ static bool wifi_try_begin(const char *ssid, const char *password,
   if (!ssid || !ssid[0] || !password)
     return false;
 
+  wifi_prepare_sta();
   Serial.printf("[WiFi] connecting %s ...\n", ssid);
   WiFi.begin(ssid, password);
   if (!wifi_wait_connected(timeout_ms))
@@ -81,76 +88,52 @@ static bool wifi_try_begin(const char *ssid, const char *password,
   return true;
 }
 
-/** 掉电记忆：先连上次 SSID（10s），失败再扫描 kWifiCredentials */
-static bool wifi_connect_via_scan(uint32_t timeout_ms) {
+/** 不扫描：按表顺序直连，跳过已尝试过的 SSID（含隐藏热点） */
+static bool wifi_connect_via_list(uint32_t per_ap_timeout_ms,
+                                  const char *skip_ssid) {
   if (kWifiCredentialsCount == 0) {
     Serial.println("[WiFi] kWifiCredentials empty");
     return false;
   }
 
-  Serial.println("[WiFi] scanning...");
-  const int found = WiFi.scanNetworks(/*async=*/false, /*show_hidden=*/true);
-  if (found <= 0) {
-    Serial.println("[WiFi] no AP in scan");
-    WiFi.scanDelete();
-    return false;
-  }
-
-  int bestScanIdx = -1;
-  int bestRssi = -128;
-  const char *bestPass = nullptr;
-
-  for (int i = 0; i < found; i++) {
-    const String seen = WiFi.SSID(i);
-    if (seen.isEmpty())
+  for (size_t i = 0; i < kWifiCredentialsCount; i++) {
+    const char *ssid = kWifiCredentials[i].ssid;
+    const char *pass = kWifiCredentials[i].password;
+    if (!ssid || !ssid[0] || !pass)
       continue;
-
-    for (size_t c = 0; c < kWifiCredentialsCount; c++) {
-      const char *known = kWifiCredentials[c].ssid;
-      if (!known || !known[0])
-        continue;
-      if (seen != known)
-        continue;
-
-      const int rssi = WiFi.RSSI(i);
-      Serial.printf("[WiFi] match: %s (%d dBm)\n", known, rssi);
-      if (rssi > bestRssi) {
-        bestRssi = rssi;
-        bestScanIdx = i;
-        bestPass = kWifiCredentials[c].password;
-      }
-      break;
+    if (skip_ssid && skip_ssid[0] && wifi_ssid_equal(ssid, skip_ssid)) {
+      Serial.printf("[WiFi] skip (tried): %s\n", ssid);
+      continue;
     }
+
+    Serial.printf("[WiFi] try list[%u]: %s\n", (unsigned)i, ssid);
+    if (wifi_try_begin(ssid, pass, per_ap_timeout_ms))
+      return true;
   }
 
-  if (bestScanIdx < 0 || !bestPass) {
-    Serial.println("[WiFi] no known SSID in range");
-    WiFi.scanDelete();
-    return false;
-  }
-
-  const String target = WiFi.SSID(bestScanIdx);
-  WiFi.scanDelete();
-
-  return wifi_try_begin(target.c_str(), bestPass, timeout_ms);
+  Serial.println("[WiFi] all credentials failed");
+  return false;
 }
 
-bool wifi_connect_known(uint32_t timeout_ms) {
-  wifi_prepare_sta();
+bool wifi_connect_known(uint32_t per_ap_timeout_ms) {
+  if (per_ap_timeout_ms == 0)
+    per_ap_timeout_ms = kLastConnectTimeoutMs;
 
-  char last_ssid[33];
-  char last_pass[65];
-  if (wifi_load_last(last_ssid, sizeof(last_ssid), last_pass, sizeof(last_pass))) {
+  char last_ssid[33] = {};
+  char last_pass[65] = {};
+  const bool have_last =
+      wifi_load_last(last_ssid, sizeof(last_ssid), last_pass, sizeof(last_pass));
+
+  if (have_last) {
     Serial.printf("[WiFi] try last: %s (%lus)\n", last_ssid,
                   (unsigned long)(kLastConnectTimeoutMs / 1000));
     if (wifi_try_begin(last_ssid, last_pass, kLastConnectTimeoutMs))
       return true;
-    Serial.println("[WiFi] last failed, scan fallback");
-    WiFi.disconnect(true, true);
-    delay(100);
+    Serial.println("[WiFi] last failed, try credential list");
   } else {
-    Serial.println("[WiFi] no last SSID, scan");
+    Serial.println("[WiFi] no last SSID, try credential list");
   }
 
-  return wifi_connect_via_scan(timeout_ms);
+  const char *skip = (have_last && last_ssid[0]) ? last_ssid : nullptr;
+  return wifi_connect_via_list(per_ap_timeout_ms, skip);
 }
